@@ -16,6 +16,11 @@ class WriterTests(unittest.TestCase):
         with self.assertRaises(PromptError):
             messages("a 16 year old nude", "z-image")
 
+    def test_outer_parentheses_are_removed(self):
+        positive, negative = parse_reply("POSITIVE:\n(a red teapot, warm light)\nNEGATIVE:\n(bad hands)\n")
+        self.assertEqual(positive, "a red teapot, warm light")
+        self.assertEqual(negative, "bad hands")
+
     def test_parse_splits_the_two_prompts(self):
         positive, negative = parse_reply("POSITIVE:\none sentence\nNEGATIVE:\nbad hands\n")
         self.assertEqual(positive, "one sentence")

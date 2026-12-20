@@ -18,7 +18,7 @@ FAMILIES = {
     "z-image": (
         "Write one or two plain sentences for Z-Image Turbo. "
         "Name the subject, the light, and the setting. "
-        "No Danbooru tags. No (word:1.2) weights. Parentheses are literal characters. "
+        "No Danbooru tags. No comma-separated tag list. No parentheses at all. "
         "Leave NEGATIVE empty."
     ),
     "illustrious": (
@@ -97,6 +97,16 @@ def messages(idea: str, family: str) -> list[dict]:
     ]
 
 
+def _strip_outer_parentheses(text: str) -> str:
+    stripped = text.strip()
+    while stripped.startswith("(") and stripped.endswith(")"):
+        inner = stripped[1:-1].strip()
+        if not inner or inner.count("(") != inner.count(")"):
+            break
+        stripped = inner
+    return stripped
+
+
 def parse_reply(text: str) -> tuple[str, str]:
     positive: list[str] = []
     negative: list[str] = []
@@ -123,7 +133,7 @@ def parse_reply(text: str) -> tuple[str, str]:
     prompt = "\n".join(positive).strip()
     if not prompt:
         prompt = text.strip()
-    return prompt, "\n".join(negative).strip()
+    return _strip_outer_parentheses(prompt), _strip_outer_parentheses("\n".join(negative).strip())
 
 
 def ollama_chat(model: str, chat: list[dict]) -> str:
