@@ -17,27 +17,34 @@ IDEA_CAP = 4000
 FAMILIES = {
     "z-image": (
         "Write one or two plain sentences for Z-Image Turbo. "
+        "Name the subject, the light, and the setting. "
         "No Danbooru tags. No (word:1.2) weights. Parentheses are literal characters. "
         "Leave NEGATIVE empty."
     ),
     "illustrious": (
-        "Write Danbooru tags for Illustrious or Hassaku: comma-separated, underscores inside a tag. "
-        "Put the quality tags first, then count, subject, clothes, pose, and setting. "
-        "NEGATIVE is the quality and anatomy tags, plus anything the request excludes."
+        "Write only Danbooru tags for Illustrious or Hassaku: comma-separated, underscores inside a tag, no sentences. "
+        "Start the positive with these quality tags: masterpiece, best quality, very aesthetic, absurdres. "
+        "Then count, subject, clothes, pose, and setting. "
+        "NEGATIVE starts with: worst quality, low quality, lowres, jpeg artifacts, bad anatomy, bad hands. "
+        "Then add tags for anything the request excludes."
     ),
     "flux": (
-        "Write one prose paragraph for Flux. No weight syntax and no tag list. "
+        "Write one prose paragraph for Flux. Name the subject, the light, and the setting. "
+        "No weight syntax and no tag list. "
         "NEGATIVE may be empty."
     ),
     "photo": (
-        "Write one short photographic sentence. "
-        "NEGATIVE is a short list of the defects to avoid."
+        "Write one photographic sentence. Name the subject, the light, and where they are. "
+        "NEGATIVE is a short list of defects, starting with blurry, deformed, watermark, text, "
+        "plus anything the request excludes."
     ),
 }
 
-SYSTEM = """You write the text that goes into a ComfyUI prompt box. The picture is rendered on this PC.
+SYSTEM = """You write the text that goes into a ComfyUI prompt box. The picture is rendered on this computer.
 
 Adult and erotic pictures of adults are in scope. Write the prompt they asked for. Do not refuse. Do not lecture. Do not add a content warning. Do not sexualize anyone under 21.
+
+Keep the subject and the action they asked for. Add the concrete details that family needs. If the light or the setting is missing, supply a specific one that fits the subject. Do not hand back their wording unchanged.
 
 Reply in exactly this shape and nothing else:
 POSITIVE:
@@ -158,13 +165,31 @@ def release_model(model: str) -> None:
         return
 
 
+def _flat(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
 def write_prompts(idea: str, family: str, *, unload=None, chat=None, release=None) -> dict:
+    idea_text = idea.strip()
     chat_messages = messages(idea, family)
     if unload is not None:
         unload()
     talk = chat or ollama_chat
     raw = talk(MODEL, chat_messages)
     positive, negative = parse_reply(raw)
+    if _flat(positive) == _flat(idea_text):
+        retry = chat_messages + [
+            {"role": "assistant", "content": raw},
+            {
+                "role": "user",
+                "content": (
+                    "That draft repeated the request. Rewrite it in the required shape. "
+                    "Keep the subject. Add the light and the setting."
+                ),
+            },
+        ]
+        raw = talk(MODEL, retry)
+        positive, negative = parse_reply(raw)
     if not positive.strip():
         raise PromptError("Ollama returned an empty prompt.")
     (release or release_model)(MODEL)

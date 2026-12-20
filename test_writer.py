@@ -21,6 +21,33 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(positive, "one sentence")
         self.assertEqual(negative, "bad hands")
 
+    def test_family_instructions_name_the_checkpoint_details(self):
+        zimage = messages("a red teapot", "z-image")[0]["content"]
+        illustrious = messages("a red teapot", "illustrious")[0]["content"]
+        self.assertIn("Name the subject, the light, and the setting", zimage)
+        self.assertIn("masterpiece, best quality, very aesthetic, absurdres", illustrious)
+        self.assertIn("Do not hand back their wording unchanged", zimage)
+
+    def test_echo_is_rewritten_once(self):
+        calls = {"n": 0}
+
+        def chat(model, transcript):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return "POSITIVE:\na red teapot\nNEGATIVE:\n"
+            self.assertIn("repeated the request", transcript[-1]["content"])
+            return "POSITIVE:\na red teapot under warm side light on a wooden table\nNEGATIVE:\n"
+
+        result = write_prompts(
+            "a red teapot",
+            "z-image",
+            unload=lambda: None,
+            chat=chat,
+            release=lambda model: None,
+        )
+        self.assertEqual(calls["n"], 2)
+        self.assertIn("warm side light", result["positive"])
+
     def test_write_unloads_and_returns_the_model_text(self):
         seen = {}
 

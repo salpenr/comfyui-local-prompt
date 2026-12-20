@@ -1,4 +1,5 @@
 import { app } from "../../scripts/app.js";
+import { applyPrompts, detectFamily } from "./apply.js";
 
 const FAMILIES = [
   ["z-image", "Z-Image"],
@@ -15,68 +16,12 @@ function graphNodes() {
   return [];
 }
 
-function selectedNodes() {
-  const canvas = app.canvas;
-  if (!canvas) return [];
-  if (canvas.selected_nodes) return Object.values(canvas.selected_nodes);
-  if (canvas.selectedItems) return [...canvas.selectedItems];
-  return [];
+function graphLinks() {
+  return app.graph?.links;
 }
 
-function isClip(node) {
-  const kind = node?.type || node?.comfyClass || "";
-  return kind === "CLIPTextEncode";
-}
-
-function isSampler(node) {
-  const kind = node?.type || node?.comfyClass || "";
-  return kind === "KSampler" || kind === "KSamplerAdvanced";
-}
-
-function nodeByLink(linkId) {
-  const graph = app.graph;
-  if (!graph || linkId == null) return null;
-  const links = graph.links;
-  const link = links?.[linkId] ?? (typeof links?.get === "function" ? links.get(linkId) : null);
-  if (!link) return null;
-  const origin = link.origin_id ?? link.originId;
-  if (typeof graph.getNodeById === "function") return graph.getNodeById(origin);
-  return graphNodes().find((node) => node.id === origin) || null;
-}
-
-function setText(node, value) {
-  const widget = (node.widgets || []).find((item) => item.name === "text");
-  if (!widget) return false;
-  widget.value = value;
-  if (typeof widget.callback === "function") widget.callback(value);
-  return true;
-}
-
-function applyToGraph(positive, negative) {
-  const samplers = graphNodes().filter(isSampler);
-  let positiveNode = null;
-  let negativeNode = null;
-  for (const sampler of samplers) {
-    for (const input of sampler.inputs || []) {
-      if (input.name === "positive") positiveNode = nodeByLink(input.link);
-      if (input.name === "negative") negativeNode = nodeByLink(input.link);
-    }
-    if (positiveNode || negativeNode) break;
-  }
-  const clips = graphNodes().filter(isClip);
-  const chosen = selectedNodes().filter(isClip);
-  if (!isClip(positiveNode)) {
-    positiveNode = chosen[0] || clips.find((node) => !/negative/i.test(node.title || "")) || clips[0] || null;
-  }
-  if (!isClip(negativeNode)) {
-    negativeNode = chosen[1] || clips.find((node) => /negative/i.test(node.title || "")) || null;
-  }
-  const wrote = [];
-  if (positiveNode && setText(positiveNode, positive)) wrote.push("positive");
-  if (negative && negativeNode && negativeNode !== positiveNode && setText(negativeNode, negative)) {
-    wrote.push("negative");
-  }
-  return wrote;
+function familyLabel(value) {
+  return FAMILIES.find(([id]) => id === value)?.[1] || value;
 }
 
 function el(tag, attrs, children) {
@@ -87,6 +32,12 @@ function el(tag, attrs, children) {
   }
   for (const child of children || []) node.append(child);
   return node;
+}
+
+function describeApply(result) {
+  if (!result.wrote.length && !result.note) return "No CLIP Text Encode node on this graph.";
+  const wrote = result.wrote.length ? "Wrote " + result.wrote.join(" and ") + " on the graph." : "Prompt is ready.";
+  return result.note ? wrote + " " + result.note : wrote;
 }
 
 app.registerExtension({
@@ -136,12 +87,42 @@ app.registerExtension({
       status,
     ]);
     const toggle = el("button", { id: "local-prompt-toggle", type: "button", text: "Prompt" });
+    let seenLoader = "";
+    let lockedFamily = "";
+    let settingFamily = false;
+
+    function syncFamily() {
+      const found = detectFamily(graphNodes(), graphLinks());
+      if (found.name !== seenLoader) {
+        seenLoader = found.name;
+        lockedFamily = "";
+      }
+      if (found.family && !lockedFamily) {
+        settingFamily = true;
+        family.value = found.family;
+        settingFamily = false;
+      }
+      return found;
+    }
+
+    family.addEventListener("change", () => {
+      if (!settingFamily) lockedFamily = family.value;
+    });
     toggle.addEventListener("click", () => {
-      panel.style.display = panel.style.display === "block" ? "none" : "block";
+      const open = panel.style.display === "block";
+      panel.style.display = open ? "none" : "block";
+      if (open) return;
+      const found = syncFamily();
+      if (!found.family) return;
+      const picked = familyLabel(family.value);
+      status.textContent = lockedFamily && lockedFamily !== found.family
+        ? "The graph model is " + found.name + ". This write stays on " + picked + " until you change it."
+        : "The graph model is " + found.name + ". This write uses " + picked + ".";
     });
     write.addEventListener("click", async () => {
+      const found = syncFamily();
       write.disabled = true;
-      status.textContent = "Writing. The picture model leaves the GPU until this finishes.";
+      status.textContent = "Writing " + familyLabel(family.value) + ". The picture model leaves the GPU until this finishes.";
       try {
         const response = await fetch("/api/local_prompt_agent/write", {
           method: "POST",
@@ -155,10 +136,9 @@ app.registerExtension({
         }
         positive.value = payload.positive || "";
         negative.value = payload.negative || "";
-        const wrote = applyToGraph(positive.value, negative.value);
-        status.textContent = wrote.length
-          ? "Wrote " + wrote.join(" and ") + " on the graph. The GPU is free."
-          : "Prompt is ready. Select a CLIP Text Encode node, then Use on graph.";
+        const applied = applyPrompts(graphNodes(), graphLinks(), positive.value, negative.value);
+        const where = found.name ? " Family came from " + found.name + "." : "";
+        status.textContent = describeApply(applied) + " The GPU is free." + where;
       } catch (err) {
         status.textContent = err instanceof Error ? err.message : "The prompt was not written.";
       } finally {
@@ -166,10 +146,8 @@ app.registerExtension({
       }
     });
     use.addEventListener("click", () => {
-      const wrote = applyToGraph(positive.value, negative.value);
-      status.textContent = wrote.length
-        ? "Wrote " + wrote.join(" and ") + " on the graph."
-        : "No CLIP Text Encode node on this graph.";
+      const applied = applyPrompts(graphNodes(), graphLinks(), positive.value, negative.value);
+      status.textContent = describeApply(applied);
     });
     document.body.append(toggle, panel);
   },

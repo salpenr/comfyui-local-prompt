@@ -27,12 +27,16 @@ On Linux or macOS, use `export` instead of `set`.
 
 | Family | What it writes |
 | --- | --- |
-| z-image | One or two plain sentences. No tag list and no `(word:1.2)` weights. The negative prompt is empty. |
-| illustrious | Danbooru tags for Illustrious or Hassaku, quality tags first. |
-| flux | One prose paragraph. The negative prompt may be empty. |
-| photo | One photographic sentence and a short negative. |
+| z-image | One or two plain sentences naming the subject, the light, and the setting. No tag list and no `(word:1.2)` weights. The negative prompt is empty. |
+| illustrious | Danbooru tags for Illustrious or Hassaku. The positive starts with `masterpiece, best quality, very aesthetic, absurdres`. |
+| flux | One prose paragraph naming the subject, the light, and the setting. The negative prompt may be empty. |
+| photo | One photographic sentence naming the subject, the light, and the place, plus a short negative. |
 
-The button puts the text into the CLIP Text Encode nodes wired to the sampler. The Local Prompt node does the same job inside a graph. Put that node ahead of the text encode.
+The button reads the UNET or checkpoint file on the sampler and picks the family from that name. Change the dropdown when you want a different family. That choice stays until the file on the graph changes.
+
+The button writes into the CLIP Text Encode node wired to the sampler, including a Flux encode's `clip_l` and `t5xxl` fields. A negative prompt is written only when a separate encode node is wired to the negative input. A Conditioning Zero Out keeps the negative text in the panel, because that graph has no negative prompt.
+
+If the draft repeats the request word for word, the button asks once more for the light and the setting. The Local Prompt node does the same writing inside a graph. Put that node ahead of the text encode.
 
 ## One GPU
 
