@@ -97,6 +97,10 @@ def messages(idea: str, family: str) -> list[dict]:
     ]
 
 
+def _strip_think(text: str) -> str:
+    return re.sub(r"</?think>", "", text, flags=re.IGNORECASE).strip()
+
+
 def _strip_outer_parentheses(text: str) -> str:
     stripped = text.strip()
     while stripped.startswith("(") and stripped.endswith(")"):
@@ -111,7 +115,7 @@ def parse_reply(text: str) -> tuple[str, str]:
     positive: list[str] = []
     negative: list[str] = []
     mode = None
-    for line in text.replace("\r\n", "\n").split("\n"):
+    for line in _strip_think(text).replace("\r\n", "\n").split("\n"):
         head = line.strip()
         upper = head.upper()
         if upper.startswith("POSITIVE:"):
@@ -179,6 +183,29 @@ def _flat(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _clean_negative(family: str, negative: str) -> str:
+    if family == "z-image":
+        return ""
+    if re.search(r"\b(the user|let me think|i need to)\b", negative, re.IGNORECASE):
+        return ""
+    return negative
+
+
+def _drop_echo_line(positive: str, idea: str) -> str:
+    lines = [line.strip() for line in positive.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return positive.strip()
+    kept = [line for line in lines if _flat(line) != _flat(idea)]
+    if kept and len(kept) < len(lines):
+        return " ".join(kept)
+    return positive.strip()
+
+
+def _finish(family: str, idea: str, raw: str) -> tuple[str, str]:
+    positive, negative = parse_reply(raw)
+    return _drop_echo_line(positive, idea), _clean_negative(family, negative)
+
+
 def write_prompts(idea: str, family: str, *, unload=None, chat=None, release=None) -> dict:
     idea_text = idea.strip()
     chat_messages = messages(idea, family)
@@ -186,7 +213,7 @@ def write_prompts(idea: str, family: str, *, unload=None, chat=None, release=Non
         unload()
     talk = chat or ollama_chat
     raw = talk(MODEL, chat_messages)
-    positive, negative = parse_reply(raw)
+    positive, negative = _finish(family, idea_text, raw)
     if _flat(positive) == _flat(idea_text):
         retry = chat_messages + [
             {"role": "assistant", "content": raw},
@@ -194,12 +221,13 @@ def write_prompts(idea: str, family: str, *, unload=None, chat=None, release=Non
                 "role": "user",
                 "content": (
                     "That draft repeated the request. Rewrite it in the required shape. "
-                    "Keep the subject. Add the light and the setting."
+                    "Keep the subject. Add the light and the setting. "
+                    "Do not explain. Do not repeat the request on its own line."
                 ),
             },
         ]
         raw = talk(MODEL, retry)
-        positive, negative = parse_reply(raw)
+        positive, negative = _finish(family, idea_text, raw)
     if not positive.strip():
         raise PromptError("Ollama returned an empty prompt.")
     (release or release_model)(MODEL)

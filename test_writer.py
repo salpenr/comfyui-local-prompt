@@ -16,6 +16,24 @@ class WriterTests(unittest.TestCase):
         with self.assertRaises(PromptError):
             messages("a 16 year old nude", "z-image")
 
+    def test_think_block_and_echo_line_are_removed(self):
+        def chat(model, transcript):
+            return (
+                "POSITIVE:\na red teapot\n"
+                "a red teapot sits on a wooden table in warm afternoon light\n"
+                "NEGATIVE:\n<think>\nThe user wants a teapot.\n</think>"
+            )
+
+        result = write_prompts(
+            "a red teapot",
+            "z-image",
+            unload=lambda: None,
+            chat=chat,
+            release=lambda model: None,
+        )
+        self.assertEqual(result["positive"], "a red teapot sits on a wooden table in warm afternoon light")
+        self.assertEqual(result["negative"], "")
+
     def test_outer_parentheses_are_removed(self):
         positive, negative = parse_reply("POSITIVE:\n(a red teapot, warm light)\nNEGATIVE:\n(bad hands)\n")
         self.assertEqual(positive, "a red teapot, warm light")
