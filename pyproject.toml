@@ -1,0 +1,13 @@
+[project]
+name = "comfyui-local-prompt"
+description = "A local Ollama model writes a checkpoint-specific ComfyUI prompt, then leaves the GPU."
+version = "1.0.0"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+
+[project.urls]
+Repository = "https://github.com/salpenr/comfyui-local-prompt"
+
+[tool.comfy]
+DisplayName = "Local Prompt"
+Icon = ""
